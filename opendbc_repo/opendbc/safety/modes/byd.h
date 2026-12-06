@@ -14,6 +14,7 @@ static bool byd_alt_engage = false;
 static bool byd_steering_torque_spoof = false;
 static bool byd_mpc_lka_engage = false;
 static bool byd_relax_controls = false;
+static bool byd_stock_lka_pass = false;  // box idle: let the car's own ADAS frames through
 static bool byd_stock_long = false;
 
 static void byd_rx_hook(const CANPacket_t *msg) {
@@ -68,6 +69,7 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     if ((bus == 0) && (addr == 813)) {
       uint8_t acc_state = (msg->data[2] >> 3) & 0x7U;
       bool engaged = (acc_state == 3U) || (acc_state == 5U);
+      byd_stock_lka_pass = !engaged;  // ACC off => box is idle => stock LKA/ELKA must work
       pcm_cruise_check(engaged);
     }
   } else if (byd_alt_engage) {
@@ -165,6 +167,11 @@ static bool byd_fwd_hook(int bus_num, int addr) {
   bool block = false;
 
   if (byd_mpc_lka_engage) {
+    if (byd_stock_lka_pass) {
+      // Openpilot is not engaged: do not gate the car's own ADAS traffic, so stock
+      // LKA / ELKA keeps working exactly as if the box were not installed.
+      return false;
+    }
     if ((bus_num == 0) && (addr == (int)BYD_ACC_EPS_STATE)) {
       block = true;
     } else if ((bus_num == 2) && ((addr == (int)BYD_ACC_MPC_STATE) || (addr == (int)BYD_ACC_CMD))) {

@@ -104,25 +104,28 @@ class CarController(CarControllerBase):
       self.eps_fake318_counter = int(self.eps_fake318_counter + 1) & 0xF
       self.last_steer_frame = self.frame
 
-      can_sends.append(create_steering_control(
-        self.packer,
-        CS.cam_lkas,
-        self.apply_torque_last,
-        self.lkas_req_prepare,
-        self.lkas_active,
-        CC.hudControl,
-        self.mpc_lkas_counter,
-      ))
+      # While openpilot is idle, transmit nothing on the LKAS/MPC ids: the panda
+      # forwards the camera's own frames and the car's stock LKA/ELKA runs normally.
+      if self.lkas_active or CC.latActive:
+        can_sends.append(create_steering_control(
+          self.packer,
+          CS.cam_lkas,
+          self.apply_torque_last,
+          self.lkas_req_prepare,
+          self.lkas_active,
+          CC.hudControl,
+          self.mpc_lkas_counter,
+        ))
 
-      can_sends.append(create_fake_318(
-        self.packer,
-        CS.esc_eps,
-        CS.mpc_lkas_output,
-        bool(CS.mpc_lkas_reqprepare),
-        bool(CS.mpc_lkas_active),
-        True,
-        self.eps_fake318_counter,
-      ))
+        can_sends.append(create_fake_318(
+          self.packer,
+          CS.esc_eps,
+          CS.mpc_lkas_output,
+          bool(CS.mpc_lkas_reqprepare),
+          bool(CS.mpc_lkas_active),
+          True,
+          self.eps_fake318_counter,
+        ))
 
     new_actuators = CC.actuators.as_builder()
     new_actuators.torque = self.apply_torque_last / self.params.STEER_MAX
