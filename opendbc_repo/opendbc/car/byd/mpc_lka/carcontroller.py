@@ -37,6 +37,8 @@ class CarController(CarControllerBase):
     self.elka_last = 0.0
     self.elka_dir = 0
     self.elka_torque = 0
+    self.elka_dbg_last = 0.0
+    self.elka_hb_last = 0.0
 
 
   def _elka_torque(self, CC, CS):
@@ -111,9 +113,31 @@ class CarController(CarControllerBase):
     thresholds can be judged before any torque is applied.
     """
     try:
+      # heartbeat: proves this code path is live, independent of speed/engagement
+      if (time.monotonic() - self.elka_hb_last) > 30.0:
+        self.elka_hb_last = time.monotonic()
+        try:
+          with open("/data/hermes/elka_heartbeat.jsonl", "a") as f:
+            f.write(json.dumps({"t": round(time.time(), 1), "v": round(float(CS.out.vEgo), 2),
+                                "latActive": bool(CC.latActive)}) + "\n")
+        except Exception:
+          pass
+      v = float(CS.out.vEgo)
+      if v > 5.0 and (time.monotonic() - self.elka_dbg_last) > 2.0:
+        self.elka_dbg_last = time.monotonic()
+        try:
+          with open("/data/hermes/elka_debug.jsonl", "a") as f:
+            f.write(json.dumps({"t": round(time.time(), 3), "v": round(v, 2),
+                                "latActive": bool(CC.latActive),
+                                "left": int(CS.cam_lkas.get("LeftLaneState", -1)),
+                                "right": int(CS.cam_lkas.get("RightLaneState", -1)),
+                                "lkas_state": int(CS.cam_lkas.get("LKAS_State", -1)),
+                                "keys": len(CS.cam_lkas)}) + "\n")
+        except Exception:
+          pass
       if CC.latActive:
         return
-      v = float(CS.out.vEgo)
+      # debug: sample the live inputs once every 2 s while moving
       if v < 11.1:
         return
       if CS.out.leftBlinker or CS.out.rightBlinker:

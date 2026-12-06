@@ -185,6 +185,40 @@ class CarController(CarControllerBase):
     steer_angle_limited = meas_clip_limited or angle_max_limited
     return apply_angle, steer_angle_limited
 
+  def _elka_angle(self):
+    """Read the idle-only ELKA request from /dev/shm and turn it into an angle offset.
+
+    Returns (delta_deg, active). Only ever non-zero while openpilot is not steering.
+    """
+    try:
+      import math as _m
+      import os
+      import time
+      if not os.path.exists("/data/hermes/elka_enabled"):
+        return 0.0, False
+      with open("/dev/shm/elka_cmd") as f:
+        parts = f.read().split()
+      if len(parts) != 3:
+        return 0.0, False
+      active, direction, t0 = int(parts[0]), int(parts[1]), float(parts[2])
+      if not active or direction == 0:
+        return 0.0, False
+      elapsed = time.monotonic() - t0
+      if elapsed < 0.0 or elapsed > 0.7:
+        return 0.0, False
+      deg = 2.5
+      try:
+        if os.path.exists("/data/hermes/elka_angle_deg"):
+          deg = float(open("/data/hermes/elka_angle_deg").read().strip())
+        if os.path.exists("/data/hermes/elka_sign"):
+          deg *= float(open("/data/hermes/elka_sign").read().strip())
+      except Exception:
+        pass
+      window = _m.sin(_m.pi * max(0.0, min(1.0, elapsed / 0.7)))
+      return direction * deg * window, True
+    except Exception:
+      return 0.0, False
+
   def update(self, CC, CS, now_nanos):
     del now_nanos
     can_sends = []
@@ -241,16 +275,21 @@ class CarController(CarControllerBase):
         apply_angle, steer_angle_limited = self._compute_apply_angle(CS, actuators, lat_active)
       else:
         steer_angle_limited = False
+      elka_delta, elka_on = (0.0, False)
       if not steer_req:
         apply_angle = CS.out.steeringAngleDeg
         self.last_apply_angle = apply_angle
         steer_angle_limited = False
+        if not lat_active:
+          elka_delta, elka_on = self._elka_angle()
+          if elka_on:
+            apply_angle = CS.out.steeringAngleDeg + elka_delta
       hand_on_wheel_warning = bool(lat_active and steer_angle_limited)
       can_sends.append(
         create_can_steer_command(
           self.packer,
           apply_angle,
-          steer_req if self.CP.carFingerprint == CAR.BYD_SEAL6 else lat_active,
+          (steer_req or elka_on) if self.CP.carFingerprint == CAR.BYD_SEAL6 else (lat_active or elka_on),
           CS.out.standstill,
           CS.lkas_healthy,
           CS.lkas_rdy_btn or CS.out.brakePressed,
