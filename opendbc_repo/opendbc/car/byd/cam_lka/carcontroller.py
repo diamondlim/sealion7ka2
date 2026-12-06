@@ -186,36 +186,33 @@ class CarController(CarControllerBase):
     return apply_angle, steer_angle_limited
 
   def _elka_angle(self):
-    """Read the idle-only ELKA request from /dev/shm and turn it into an angle offset.
-
-    Returns (delta_deg, active). Only ever non-zero while openpilot is not steering.
-    """
+    """Turn the idle-only ELKA request into a steer-angle offset (all params from the request)."""
     try:
       import math as _m
       import os
       import time
-      if not os.path.exists("/data/hermes/elka_enabled"):
+      if not os.path.exists("/dev/shm/elka_cmd"):
         return 0.0, False
       with open("/dev/shm/elka_cmd") as f:
         parts = f.read().split()
-      if len(parts) != 3:
+      if len(parts) != 6 or int(parts[0]) != 1:
         return 0.0, False
-      active, direction, t0 = int(parts[0]), int(parts[1]), float(parts[2])
-      if not active or direction == 0:
+      direction = int(parts[1])
+      t0 = float(parts[2])
+      dur = float(parts[3])
+      angle = float(parts[4])
+      sign = float(parts[5])
+      if direction == 0 or dur <= 0.0:
         return 0.0, False
       elapsed = time.monotonic() - t0
-      if elapsed < 0.0 or elapsed > 0.7:
+      if elapsed < 0.0 or elapsed > dur:
         return 0.0, False
-      deg = 2.5
-      try:
-        if os.path.exists("/data/hermes/elka_angle_deg"):
-          deg = float(open("/data/hermes/elka_angle_deg").read().strip())
-        if os.path.exists("/data/hermes/elka_sign"):
-          deg *= float(open("/data/hermes/elka_sign").read().strip())
-      except Exception:
-        pass
-      window = _m.sin(_m.pi * max(0.0, min(1.0, elapsed / 0.7)))
-      return direction * deg * window, True
+      # trapezoid: snap in over 0.4 s, hold, snap out over 0.4 s.
+      # Works for a 2 s nudge and for a long continuous hold alike.
+      ramp = 0.4
+      up = max(0.0, min(1.0, elapsed / ramp))
+      down = max(0.0, min(1.0, (dur - elapsed) / ramp))
+      return sign * direction * angle * up * down, True
     except Exception:
       return 0.0, False
 
@@ -284,6 +281,15 @@ class CarController(CarControllerBase):
           elka_delta, elka_on = self._elka_angle()
           if elka_on:
             apply_angle = CS.out.steeringAngleDeg + elka_delta
+            try:
+              import time as _t
+              now_s = _t.monotonic()
+              if now_s - getattr(self, "_elka_log_t", 0.0) > 0.25:
+                self._elka_log_t = now_s
+                with open("/data/hermes/elka_apply.jsonl", "a") as _f:
+                  _f.write('{"t": %.1f, "delta": %.2f, "meas": %.2f}\n' % (_t.time(), elka_delta, CS.out.steeringAngleDeg))
+            except Exception:
+              pass
       hand_on_wheel_warning = bool(lat_active and steer_angle_limited)
       can_sends.append(
         create_can_steer_command(

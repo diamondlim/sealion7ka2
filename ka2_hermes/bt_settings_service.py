@@ -359,6 +359,38 @@ def tuning_rows():
 #       ro = the box owns it. Values are read from the param files themselves, never invented, and
 #       `default` is only used when the file does not exist (params_keys.h's own default).
 KEYS = [
+  # --- ELKA (lane-departure assist while openpilot is idle) -------------------------------
+  {"k": "ElkaEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "1",
+   "title": "ELKA assist", "desc": "Steer back toward the lane centre when you drift toward a line "
+           "while bukapilot is not steering. Off switch for everything below."},
+  {"k": "ElkaAngleDeg", "type": "num", "mode": "live", "sec": "sw", "default": "2.0",
+   "min": 0.0, "max": 10.0, "step": 0.5,
+   "title": "ELKA strength (deg)", "desc": "How far it turns the wheel. 2 is a firm nudge, 5 is a real grab."},
+  {"k": "ElkaMinSpeedKmh", "type": "num", "mode": "live", "sec": "sw", "default": "40",
+   "min": 20, "max": 120, "step": 5,
+   "title": "ELKA min speed (km/h)", "desc": "Below this it stays out of the way."},
+  {"k": "ElkaDepartFraction", "type": "num", "mode": "live", "sec": "sw", "default": "0.25",
+   "min": 0.05, "max": 0.95, "step": 0.05,
+   "title": "ELKA trigger distance", "desc": "Fraction of the half-lane you may wander before it acts. "
+           "Lower = earlier and more often."},
+  {"k": "ElkaLookaheadM", "type": "num", "mode": "live", "sec": "sw", "default": "10",
+   "min": 5, "max": 40, "step": 1,
+   "title": "ELKA look-ahead (m)", "desc": "Where the lane is measured. Further ahead reacts sooner."},
+  {"k": "ElkaCooldownS", "type": "num", "mode": "live", "sec": "sw", "default": "0",
+   "min": 0, "max": 30, "step": 1,
+   "title": "ELKA pause (s)", "desc": "0 holds continuously; above 0 gives pulses with a gap between them."},
+  {"k": "ElkaDurationS", "type": "num", "mode": "live", "sec": "sw", "default": "2",
+   "min": 0.5, "max": 10, "step": 0.5,
+   "title": "ELKA pulse length (s)", "desc": "Only used when the pause above is more than 0."},
+  {"k": "ElkaMaxRunS", "type": "num", "mode": "live", "sec": "sw", "default": "60",
+   "min": 5, "max": 300, "step": 5,
+   "title": "ELKA max hold (s)", "desc": "Longest single intervention before it must let go."},
+  {"k": "ElkaReleaseNm", "type": "num", "mode": "live", "sec": "sw", "default": "12",
+   "min": 2, "max": 40, "step": 1,
+   "title": "ELKA release torque (Nm)", "desc": "Your own steering torque above this wins - it lets go at once."},
+  {"k": "ElkaSign", "type": "pick", "mode": "live", "sec": "sw", "default": "-1",
+   "opts": ["1", "-1"],
+   "title": "ELKA direction", "desc": "Flip to the other value if it ever pulls toward the line instead of away."},
   # --- the vendor app's eight software settings, mirrored -------------------------------
   {"k": "OpenpilotEnabledToggle", "type": "bool", "mode": "live", "sec": "sw",
    "title": "Enable bukapilot", "default": "1",

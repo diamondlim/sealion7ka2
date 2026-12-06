@@ -648,6 +648,161 @@ class Controls:
 
     return CC, lac_log
 
+
+  def _elka_cfg(self):
+    try:
+      import json
+      import os
+      import time
+      now = time.monotonic()
+      if now - getattr(self, "_elka_cfg_t", 0.0) < 0.5:
+        return self._elka_cfg_v
+      cfg = {"enabled": True, "angle_deg": 2.0, "duration_s": 2.0, "cooldown_s": 0.0,
+             "max_run_s": 60.0, "driver_release_nm": 12.0, "min_speed_kmh": 40.0, "sign": -1,
+             "depart_fraction": 0.25, "lookahead_m": 10.0, "min_lane_prob": 0.2}
+      if os.path.exists("/data/hermes/elka.json"):
+        try:
+          cfg.update(json.load(open("/data/hermes/elka.json")))
+        except Exception:
+          pass
+      # phone-app settings win: they are written as params by the BLE service
+      for pkey, field, kind in (("ElkaEnabled", "enabled", "bool"), ("ElkaAngleDeg", "angle_deg", "num"),
+                                ("ElkaDurationS", "duration_s", "num"), ("ElkaCooldownS", "cooldown_s", "num"),
+                                ("ElkaMaxRunS", "max_run_s", "num"), ("ElkaReleaseNm", "driver_release_nm", "num"),
+                                ("ElkaMinSpeedKmh", "min_speed_kmh", "num"), ("ElkaSign", "sign", "num"),
+                                ("ElkaDepartFraction", "depart_fraction", "num"), ("ElkaLookaheadM", "lookahead_m", "num"),
+                                ("ElkaMinLaneProb", "min_lane_prob", "num")):
+        try:
+          pth = "/data/params/d/" + pkey
+          if os.path.exists(pth):
+            raw = open(pth).read().strip()
+            if raw != "":
+              cfg[field] = (raw not in ("0", "false", "False")) if kind == "bool" else float(raw)
+        except Exception:
+          pass
+      self._elka_cfg_t = now
+      self._elka_cfg_v = cfg
+      return cfg
+    except Exception:
+      return None
+
+  def _elka_publish(self, active, direction, t0, cfg):
+    try:
+      import time
+      now = time.monotonic()
+      if now - getattr(self, "_elka_last", 0.0) > 0.05:
+        with open("/dev/shm/elka_cmd", "w") as f:
+          f.write("%d %d %.3f %.3f %.2f %.1f" % (active, direction, t0,
+                                                 cfg["duration_s"], cfg["angle_deg"], cfg["sign"]))
+        self._elka_last = now
+    except Exception:
+      pass
+
+  def _elka_tick(self, CS, sm, enabled):
+    """ELKA detector: runs only while openpilot is NOT steering. All limits are settings."""
+    try:
+      import time
+      cfg = self._elka_cfg()
+      if cfg is None:
+        return
+      now = time.monotonic()
+      if not cfg.get("enabled", True):
+        self._elka_until = 0.0
+        self._elka_publish(0, 0, 0.0, cfg)
+        return
+
+      # driver takes over: only blocks STARTING a pulse, and only on real override torque
+      try:
+        over = abs(float(CS.steeringTorque)) > float(cfg["driver_release_nm"])
+        if over and not (now < getattr(self, "_elka_until", 0.0)):
+          self._elka_fire = now
+          self._elka_publish(0, 0, 0.0, cfg)
+          return
+      except Exception:
+        pass
+
+      if enabled or (CS.vEgo * 3.6) < float(cfg["min_speed_kmh"]) or CS.leftBlinker or CS.rightBlinker:
+        self._elka_until = 0.0
+        self._elka_publish(0, 0, 0.0, cfg)
+        return
+
+      da = sm["driverAssistance"]
+      direction = -1 if da.leftLaneDeparture else (1 if da.rightLaneDeparture else 0)
+      # bench test hook: /data/hermes/elka_force containing -1 or 1 forces one pulse
+      try:
+        import os as _os
+        if _os.path.exists("/data/hermes/elka_force"):
+          forced = int(open("/data/hermes/elka_force").read().strip() or 0)
+          if forced in (-1, 1):
+            direction = forced
+      except Exception:
+        pass
+      frac = 0.0
+      # departure metric measured 10 m ahead, so it reacts before the wheel is on the line
+      if direction == 0:
+        try:
+          mo = sm["modelV2"]
+          look = float(cfg.get("lookahead_m", 10.0))
+          xs = list(mo.laneLines[1].x)
+          idx = min(range(len(xs)), key=lambda k: abs(float(xs[k]) - look))
+          yl = float(mo.laneLines[1].y[idx])
+          yr = float(mo.laneLines[2].y[idx])
+          pl = float(mo.laneLineProbs[1])
+          pr = float(mo.laneLineProbs[2])
+          pmin = float(cfg.get("min_lane_prob", 0.2))
+          if pl >= pmin and pr >= pmin:
+            half = (yr - yl) / 2.0
+            if half > 1.0:
+              frac = float((yl + yr) / 2.0) / half
+          elif pr >= pmin:
+            frac = (yr + 1.75) / 1.75      # left line lost: assume 1.75 m half-width
+          elif pl >= pmin:
+            frac = (yl - 1.75) / 1.75
+          thr = float(cfg.get("depart_fraction", 0.4))
+          if frac <= -thr:
+            direction = -1   # drifting left -> steer right
+          elif frac >= thr:
+            direction = 1
+        except Exception:
+          pass
+      try:
+        if (now - getattr(self, "_elka_dbg_t", 0.0)) > 2.0 and CS.vEgo > 8.0:
+          import json as _j
+          self._elka_dbg_t = now
+          with open("/data/hermes/elka_debug.jsonl", "a") as _f:
+            _f.write(_j.dumps({"t": round(time.time(), 1), "kmh": round(CS.vEgo * 3.6, 1),
+                               "enabled": bool(enabled), "L": bool(da.leftLaneDeparture),
+                               "R": bool(da.rightLaneDeparture), "dir": direction, "frac": round(frac, 2),
+                               "blink": bool(CS.leftBlinker or CS.rightBlinker),
+                               "torque": round(float(CS.steeringTorque), 1)}) + chr(10))
+      except Exception:
+        pass
+      running = now < getattr(self, "_elka_until", 0.0)
+
+      if not running and (direction != 0 or getattr(self, '_elka_forced', False)):
+        cooldown = float(cfg["cooldown_s"])
+        gap = cooldown if cooldown > 0 else float(cfg["max_run_s"])
+        if (now - getattr(self, "_elka_fire", 0.0)) > gap:
+          self._elka_fire = now
+          length = float(cfg["duration_s"]) if cooldown > 0 else float(cfg["max_run_s"])
+          self._elka_until = now + min(length, float(cfg["max_run_s"]))
+          self._elka_dir = direction
+          try:
+            import json
+            with open("/data/hermes/elka.jsonl", "a") as f:
+              f.write(json.dumps({"t": round(time.time(), 3), "event": "fire", "dir": direction,
+                             "v_kmh": round(CS.vEgo * 3.6, 1), "angle": cfg["angle_deg"],
+                             "dur": length}) + chr(10))
+          except Exception:
+            pass
+
+      if now < getattr(self, "_elka_until", 0.0) and getattr(self, "_elka_dir", 0) != 0:
+        self._elka_publish(1, self._elka_dir, self._elka_fire, cfg)
+      else:
+        self._elka_publish(0, 0, 0.0, cfg)
+    except Exception:
+      pass
+
   def publish(self, CC, lac_log):
     CS = self.sm['carState']
 
@@ -675,6 +830,7 @@ class Controls:
     if self.sm.valid['driverAssistance']:
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
+      self._elka_tick(CS, self.sm, CC.enabled)
 
     if self.sm['selfdriveState'].active:
       CO = self.sm['carOutput']
