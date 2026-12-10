@@ -169,10 +169,21 @@ class CarState(CarStateBase):
     # while the driver keeps full control of throttle and brake (stock long stays idle).
     try:
       import os
-      if os.path.exists("/data/hermes/lat_only_enabled"):
-        mins = 40.0
+      en = os.path.exists("/data/hermes/lat_only_enabled")
+      mins = 40.0
+      try:
+        from openpilot.common.params import Params as _P
+        _p = _P()
+        en = _p.get_bool("LatOnlyEnabled") or en
+        _m = _p.get("LatOnlyMinKmh")
+        if _m:
+          mins = float(_m)
+      except Exception:
+        pass
+      if en:
         try:
-          mins = float(open("/data/hermes/lat_only_min_kmh").read().strip() or mins)
+          if not _m:
+            mins = float(open("/data/hermes/lat_only_min_kmh").read().strip() or mins)
         except Exception:
           pass
         if (ret.vEgo * 3.6) >= mins and not ret.brakePressed:

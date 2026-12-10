@@ -7,6 +7,8 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult
+import os
+
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
@@ -135,10 +137,32 @@ class TogglesLayout(Widget):
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
 
+    self._lat_only_item = button_item(
+      lambda: tr("Lateral-only assist"),
+      lambda: tr("ON" if os.path.exists("/data/hermes/lat_only_enabled") else "OFF"),
+      description=lambda: tr("Steers while cruise is off. Brake to disengage. Uses the openpilot lateral controller; "
+                             "throttle and speed stay yours."),
+      callback=self._toggle_lat_only,
+      icon="chffr_wheel.png",
+    )
+    self._toggles["HermesLatOnly"] = self._lat_only_item
+
     self._update_experimental_mode_icon()
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
     ui_state.add_engaged_transition_callback(self._update_toggles)
+
+  def _toggle_lat_only(self):
+    path = "/data/hermes/lat_only_enabled"
+    try:
+      if os.path.exists(path):
+        os.remove(path)
+      else:
+        with open(path, "w") as f:
+          f.write("1")
+    except Exception:
+      pass
+    self._lat_only_item.action_item.set_value(tr("ON" if os.path.exists(path) else "OFF"))
 
   def _update_state(self):
     if ui_state.sm.updated["selfdriveState"]:
