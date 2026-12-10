@@ -165,6 +165,24 @@ class CarState(CarStateBase):
     else:
       ret.cruiseState.enabled = self.is_cruise_latch
 
+    # hermes: lateral-only prototype — report cruise as engaged so openpilot steers
+    # while the driver keeps full control of throttle and brake (stock long stays idle).
+    try:
+      import os
+      if os.path.exists("/data/hermes/lat_only_enabled"):
+        mins = 40.0
+        try:
+          mins = float(open("/data/hermes/lat_only_min_kmh").read().strip() or mins)
+        except Exception:
+          pass
+        if (ret.vEgo * 3.6) >= mins and not ret.brakePressed:
+          ret.cruiseState.available = True
+          ret.cruiseState.enabled = True
+          if ret.cruiseState.speedCluster < 1.0:
+            ret.cruiseState.speedCluster = max(ret.vEgo, 8.0)
+    except Exception:
+      pass
+
     ret.leftBlinker = bool(cp.vl["STALKS"]["LEFT_BLINKER"])
     ret.rightBlinker = bool(cp.vl["STALKS"]["RIGHT_BLINKER"])
     ret.genericToggle = bool(cp.vl["STALKS"]["GENERIC_TOGGLE"])

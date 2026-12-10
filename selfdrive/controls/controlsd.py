@@ -765,6 +765,26 @@ class Controls:
             direction = 1
         except Exception:
           pass
+      # --- continuous lane assist (openpilot disengaged) ---
+      if str(cfg.get("mode", "alert")) == "assist":
+        gain = float(cfg.get("gain_deg", 10.0))
+        maxang = float(cfg.get("max_angle_deg", 6.0))
+        if abs(frac) >= float(cfg.get("deadband", 0.02)):
+          ang = min(maxang, gain * abs(frac))
+          direction = -1 if frac < 0 else 1
+          if not getattr(self, "_elka_assist_t0", 0.0):
+            self._elka_assist_t0 = now
+          self._elka_dir = direction
+          cfg2 = dict(cfg)
+          cfg2["duration_s"] = 60.0
+          cfg2["angle_deg"] = ang
+          self._elka_publish(1, direction, self._elka_assist_t0, cfg2)
+        else:
+          self._elka_assist_t0 = 0.0
+          self._elka_publish(0, 0, 0.0, cfg)
+        return
+      self._elka_assist_t0 = 0.0
+
       try:
         if (now - getattr(self, "_elka_dbg_t", 0.0)) > 2.0 and CS.vEgo > 8.0:
           import json as _j
