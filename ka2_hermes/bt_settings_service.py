@@ -62,7 +62,7 @@ MEDIA = "/data/media"
 SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
 
 OT_PATH = "/data/hermes/ot_settings.json"
-OT_PREFIXES = ("Elka", "LatOnly")
+OT_PREFIXES = ("Elka",)
 
 def _ot_load():
   try:
@@ -380,20 +380,15 @@ def tuning_rows():
 #       ro = the box owns it. Values are read from the param files themselves, never invented, and
 #       `default` is only used when the file does not exist (params_keys.h's own default).
 KEYS = [
-  # --- lateral-only assist ------------------------------------------------------------
-  {"k": "LatOnlyEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "0",
-   "title": "Lateral assist", "desc": "Steer with openpilot's lateral controller while cruise is OFF. "
-           "Brake, or turn the wheel past the release torque, to drop it instantly."},
-  {"k": "LatOnlyMinKmh", "type": "num", "mode": "live", "sec": "sw", "default": "40",
-   "min": 20, "max": 120, "step": 5,
-   "title": "Lateral assist min speed (km/h)", "desc": "Below this it never engages."},
-  {"k": "LatOnlyMinLaneProb", "type": "num", "mode": "live", "sec": "sw", "default": "0.5",
-   "min": 0.1, "max": 0.95, "step": 0.05,
-   "title": "Lateral assist min lane confidence", "desc": "Needs two lane lines at or above this. "
-           "Higher = stricter, drops out on faded paint."},
-  {"k": "LatOnlyReleaseNm", "type": "num", "mode": "live", "sec": "sw", "default": "12",
-   "min": 4, "max": 25, "step": 1,
-   "title": "Lateral assist release torque (Nm)", "desc": "How hard you must grip before it lets go."},
+  {"k": "ElkaMode", "type": "pick", "mode": "live", "sec": "sw", "default": "alert",
+   "opts": ["alert", "assist"],
+   "title": "ELKA mode", "desc": "alert = nudge when you drift. assist = hold the lane centre continuously while openpilot is off."},
+  {"k": "ElkaGain", "type": "num", "mode": "live", "sec": "sw", "default": "10",
+   "min": 2, "max": 30, "step": 1,
+   "title": "ELKA assist strength", "desc": "Degrees of steer per full half-lane of offset. Higher = stronger centring."},
+  {"k": "ElkaMaxAngle", "type": "num", "mode": "live", "sec": "sw", "default": "6",
+   "min": 1, "max": 10, "step": 0.5,
+   "title": "ELKA assist max angle (deg)", "desc": "Hard cap on how far it will steer."},
   # --- ELKA (lane-departure assist while openpilot is idle) -------------------------------
   {"k": "ElkaEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "1",
    "title": "ELKA assist", "desc": "Steer back toward the lane centre when you drift toward a line "
@@ -832,8 +827,10 @@ def write_key(key, raw):
     if entry.get("src") == "json":
       write_tuning_value(key, float(value))
     else:
-      with open(os.path.join(PARAMS, key), "w") as fh:
-        fh.write(value)
+      # route through write_param so ELKA/lateral keys land in their own store
+      if not write_param(key, value):
+        return "ERR write-failed"
+
   except Exception as exc:
     return "ERR write-failed %s" % exc
   # Read it back: on this box a write that lands is not proof the setting held (a daemon may

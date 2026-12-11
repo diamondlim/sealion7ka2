@@ -674,11 +674,18 @@ class Controls:
                 "ElkaMaxRunS": ("max_run_s", "num"), "ElkaReleaseNm": ("driver_release_nm", "num"),
                 "ElkaMinSpeedKmh": ("min_speed_kmh", "num"), "ElkaSign": ("sign", "num"),
                 "ElkaDepartFraction": ("depart_fraction", "num"), "ElkaLookaheadM": ("lookahead_m", "num"),
-                "ElkaMinLaneProb": ("min_lane_prob", "num")}
+                "ElkaMinLaneProb": ("min_lane_prob", "num"),
+                "ElkaMode": ("mode", "str"), "ElkaGain": ("gain_deg", "num"),
+                "ElkaMaxAngle": ("max_angle_deg", "num")}
         for _k, (_f, _kind) in _map.items():
           if _k in _ot:
             _v = str(_ot[_k])
-            cfg[_f] = (_v not in ("0", "false", "False")) if _kind == "bool" else float(_v)
+            if _kind == "str":
+              cfg[_f] = _v
+            elif _kind == "bool":
+              cfg[_f] = _v not in ("0", "false", "False")
+            else:
+              cfg[_f] = float(_v)
       except Exception:
         pass
       for pkey, field, kind in (("ElkaEnabled", "enabled", "bool"), ("ElkaAngleDeg", "angle_deg", "num"),
@@ -713,6 +720,37 @@ class Controls:
     except Exception:
       pass
 
+  def _elka_assist(self, CS, sm, cfg, now):
+    """Continuous centring branch. Fully guarded: a failure here must not stop controlsd."""
+    try:
+      import sys
+      if "/data/hermes" not in sys.path:
+        sys.path.insert(0, "/data/hermes")
+      import elka_assist
+      act, d, ang = elka_assist.compute(cfg, sm["modelV2"], CS.vEgo, CS.steeringTorque)
+      try:
+        import time as _t, json as _j
+        if (_t.monotonic() - getattr(self, "_elka_adbg_t", 0.0)) > 2.0 and CS.vEgo > 3.0:
+          self._elka_adbg_t = _t.monotonic()
+          with open("/data/hermes/elka_assist_dbg.jsonl", "a") as _f:
+            _f.write(_j.dumps({"t": round(_t.time(), 1), "kmh": round(CS.vEgo * 3.6, 1),
+                               "act": bool(act), "dir": d, "ang": round(float(ang), 2),
+                               "torque": round(float(CS.steeringTorque), 1)}) + chr(10))
+      except Exception:
+        pass
+      if not act:
+        self._elka_assist_t0 = 0.0
+        self._elka_publish(0, 0, 0.0, cfg)
+        return
+      if not getattr(self, "_elka_assist_t0", 0.0):
+        self._elka_assist_t0 = now
+      c2 = dict(cfg)
+      c2["duration_s"] = 60.0
+      c2["angle_deg"] = ang
+      self._elka_publish(1, d, self._elka_assist_t0, c2)
+    except Exception:
+      pass
+
   def _elka_tick(self, CS, sm, enabled):
     """ELKA detector: runs only while openpilot is NOT steering. All limits are settings."""
     try:
@@ -724,6 +762,10 @@ class Controls:
       if not cfg.get("enabled", True):
         self._elka_until = 0.0
         self._elka_publish(0, 0, 0.0, cfg)
+        return
+
+      if str(cfg.get("mode", "alert")) == "assist":
+        self._elka_assist(CS, sm, cfg, now)
         return
 
       # driver takes over: only blocks STARTING a pulse, and only on real override torque
