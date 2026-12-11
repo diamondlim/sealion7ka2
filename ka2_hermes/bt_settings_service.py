@@ -380,20 +380,6 @@ def tuning_rows():
 #       ro = the box owns it. Values are read from the param files themselves, never invented, and
 #       `default` is only used when the file does not exist (params_keys.h's own default).
 KEYS = [
-  # --- lateral-only assist (prototype) -----------------------------------------------
-  {"k": "LatOnlyEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "0",
-   "title": "Lateral assist", "desc": "Steer with openpilot's lateral controller while cruise is OFF. "
-           "Brake or turn the wheel harder than the release torque to drop it instantly."},
-  {"k": "LatOnlyMinKmh", "type": "num", "mode": "live", "sec": "sw", "default": "40",
-   "min": 20, "max": 120, "step": 5,
-   "title": "Lateral assist min speed (km/h)", "desc": "Below this it does not engage."},
-  {"k": "LatOnlyMinLaneProb", "type": "num", "mode": "live", "sec": "sw", "default": "0.5",
-   "min": 0.1, "max": 0.95, "step": 0.05,
-   "title": "Lateral assist min lane confidence", "desc": "Steers only when at least two lane lines are "
-           "this confident. Higher = stricter, drops out on faded or messy markings."},
-  {"k": "LatOnlyReleaseNm", "type": "num", "mode": "live", "sec": "sw", "default": "12",
-   "min": 4, "max": 25, "step": 1,
-   "title": "Lateral assist release torque (Nm)", "desc": "How hard you must grip before it lets go."},
   # --- ELKA (lane-departure assist while openpilot is idle) -------------------------------
   {"k": "ElkaEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "1",
    "title": "ELKA assist", "desc": "Steer back toward the lane centre when you drift toward a line "

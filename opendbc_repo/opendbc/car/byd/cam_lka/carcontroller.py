@@ -228,23 +228,6 @@ class CarController(CarControllerBase):
     self._update_sng(CC, CS, can_sends)
 
     lat_active = (self.lka_cooldown > LKA_COOLDOWN_MIN_FRAMES) and enabled and self.lka_active and not CS.out.standstill
-
-    # hermes: lateral-only prototype - release when the driver applies more than a set torque
-    try:
-      import os
-      if os.path.exists("/data/hermes/lat_only_enabled"):
-        thr = 15.0
-        try:
-          import json as _json
-          thr = float(_json.load(open("/data/hermes/ot_settings.json"))["LatOnlyReleaseNm"])
-        except Exception:
-          pass
-        if abs(float(CS.out.steeringTorque)) > thr:
-          lat_active = False
-          self.lka_active = False
-          self.last_apply_angle = CS.out.steeringAngleDeg
-    except Exception:
-      pass
     steer_req = lat_active
     if self.CP.carFingerprint == CAR.BYD_SEAL6 and SEAL6_DRIVER_OVERRIDE_ENABLED:
       driver_torque = abs(CS.out.steeringTorque)
