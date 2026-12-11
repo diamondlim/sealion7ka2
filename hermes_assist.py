@@ -74,6 +74,28 @@ def should_allow_lat(v_ego, lane_probs, steering_torque):
     return True
 
 
+def fake_cruise(ret, v_ego, brake_pressed):
+  """Present cruise as engaged so openpilot enables lateral. Throttle stays the driver's.
+
+  Only when LatOnlyEnabled is set and above the speed floor. Never raises.
+  """
+  try:
+    d = _settings()
+    if not _flag(d, "LatOnlyEnabled"):
+      return
+    mins = _num(d, "LatOnlyMinKmh", 40.0)
+    if (v_ego * 3.6) < mins or brake_pressed:
+      return
+    ret.cruiseState.available = True
+    if not ret.cruiseState.enabled:
+      _log({"why": "fake_cruise_on", "kmh": round(v_ego * 3.6, 1)})
+    ret.cruiseState.enabled = True
+    if float(ret.cruiseState.speedCluster) < 1.0:
+      ret.cruiseState.speedCluster = max(float(v_ego), 8.0)
+  except Exception as exc:
+    _log({"why": "fake_cruise_error", "err": repr(exc)[:120]})
+
+
 def gate(CC, CS, model_v2):
   """Single call from controlsd. Never raises."""
   try:
