@@ -172,12 +172,12 @@ class CarState(CarStateBase):
       en = os.path.exists("/data/hermes/lat_only_enabled")
       mins = 40.0
       try:
-        from openpilot.common.params import Params as _P
-        _p = _P()
-        en = _p.get_bool("LatOnlyEnabled") or en
-        _m = _p.get("LatOnlyMinKmh")
-        if _m:
-          mins = float(_m)
+        import json as _json
+        _d = _json.load(open("/data/hermes/ot_settings.json"))
+        if str(_d.get("LatOnlyEnabled", "0")) in ("1", "true", "True"):
+          en = True
+        if "LatOnlyMinKmh" in _d:
+          mins = float(_d["LatOnlyMinKmh"])
       except Exception:
         pass
       if en:

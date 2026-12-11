@@ -577,6 +577,18 @@ class Controls:
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
+    # hermes: lateral-only assist - require confident lane lines before steering
+    try:
+      import json as _json
+      _ot = _json.load(open("/data/hermes/ot_settings.json"))
+      if str(_ot.get("LatOnlyEnabled", "0")) in ("1", "true", "True") and CC.latActive:
+        _thr = float(_ot.get("LatOnlyMinLaneProb", 0.5))
+        _probs = list(model_v2.laneLineProbs)
+        if sum(1 for _p in _probs if _p >= _thr) < 2:
+          CC.latActive = False
+    except Exception:
+      pass
+
     actuators = CC.actuators
     actuators.longControlState = self.LoC.long_control_state
 
@@ -665,7 +677,22 @@ class Controls:
           cfg.update(json.load(open("/data/hermes/elka.json")))
         except Exception:
           pass
-      # phone-app settings win: they are written as params by the BLE service
+      # phone-app settings win: the BLE service stores them in ot_settings.json
+      try:
+        import json as _json
+        _ot = _json.load(open("/data/hermes/ot_settings.json"))
+        _map = {"ElkaEnabled": ("enabled", "bool"), "ElkaAngleDeg": ("angle_deg", "num"),
+                "ElkaDurationS": ("duration_s", "num"), "ElkaCooldownS": ("cooldown_s", "num"),
+                "ElkaMaxRunS": ("max_run_s", "num"), "ElkaReleaseNm": ("driver_release_nm", "num"),
+                "ElkaMinSpeedKmh": ("min_speed_kmh", "num"), "ElkaSign": ("sign", "num"),
+                "ElkaDepartFraction": ("depart_fraction", "num"), "ElkaLookaheadM": ("lookahead_m", "num"),
+                "ElkaMinLaneProb": ("min_lane_prob", "num")}
+        for _k, (_f, _kind) in _map.items():
+          if _k in _ot:
+            _v = str(_ot[_k])
+            cfg[_f] = (_v not in ("0", "false", "False")) if _kind == "bool" else float(_v)
+      except Exception:
+        pass
       for pkey, field, kind in (("ElkaEnabled", "enabled", "bool"), ("ElkaAngleDeg", "angle_deg", "num"),
                                 ("ElkaDurationS", "duration_s", "num"), ("ElkaCooldownS", "cooldown_s", "num"),
                                 ("ElkaMaxRunS", "max_run_s", "num"), ("ElkaReleaseNm", "driver_release_nm", "num"),

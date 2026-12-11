@@ -60,6 +60,27 @@ TUNING_PATH = os.environ.get("KA2_TUNING_PATH", "/data/hermes/tuning.json")
 CONTROLD = os.environ.get("KA2_CONTROLD", "/data/openpilot/selfdrive/controls/controlsd.py")
 MEDIA = "/data/media"
 SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
+
+OT_PATH = "/data/hermes/ot_settings.json"
+OT_PREFIXES = ("Elka", "LatOnly")
+
+def _ot_load():
+  try:
+    with open(OT_PATH) as fh:
+      return json.load(fh)
+  except Exception:
+    return {}
+
+def _ot_save(d):
+  try:
+    tmp = OT_PATH + ".tmp"
+    with open(tmp, "w") as fh:
+      json.dump(d, fh, indent=2, sort_keys=True)
+    os.replace(tmp, OT_PATH)
+  except Exception:
+    pass
+
+
 ADAPTER_PATH = "/org/bluez/hci0"
 TCP_HOST, TCP_PORT = "127.0.0.1", 9911      # loopback-only: a test path, not a second door
 POSE_HOT_S = 2.0                            # a pose older than this is reported as stale
@@ -366,6 +387,10 @@ KEYS = [
   {"k": "LatOnlyMinKmh", "type": "num", "mode": "live", "sec": "sw", "default": "40",
    "min": 20, "max": 120, "step": 5,
    "title": "Lateral assist min speed (km/h)", "desc": "Below this it does not engage."},
+  {"k": "LatOnlyMinLaneProb", "type": "num", "mode": "live", "sec": "sw", "default": "0.5",
+   "min": 0.1, "max": 0.95, "step": 0.05,
+   "title": "Lateral assist min lane confidence", "desc": "Steers only when at least two lane lines are "
+           "this confident. Higher = stricter, drops out on faded or messy markings."},
   {"k": "LatOnlyReleaseNm", "type": "num", "mode": "live", "sec": "sw", "default": "12",
    "min": 4, "max": 25, "step": 1,
    "title": "Lateral assist release torque (Nm)", "desc": "How hard you must grip before it lets go."},
@@ -519,6 +544,9 @@ def log(msg):
 
 
 def read_key(key):
+  if key.startswith(OT_PREFIXES):
+    v = _ot_load().get(key)
+    return None if v is None else str(v)
   try:
     with open(os.path.join(PARAMS, key)) as fh:
       return fh.read().strip()
@@ -683,6 +711,11 @@ def mode_of(entry):
 
 def write_param(key, text):
   try:
+    if key.startswith(OT_PREFIXES):
+      d = _ot_load()
+      d[key] = text
+      _ot_save(d)
+      return True
     with open(os.path.join(PARAMS, key), "w") as fh:
       fh.write(text)
     return True

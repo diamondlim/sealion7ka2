@@ -235,12 +235,8 @@ class CarController(CarControllerBase):
       if os.path.exists("/data/hermes/lat_only_enabled"):
         thr = 15.0
         try:
-          from openpilot.common.params import Params as _P
-          _v = _P().get("LatOnlyReleaseNm")
-          if _v:
-            thr = float(_v)
-          else:
-            thr = float(open("/data/hermes/lat_only_release_nm").read().strip() or thr)
+          import json as _json
+          thr = float(_json.load(open("/data/hermes/ot_settings.json"))["LatOnlyReleaseNm"])
         except Exception:
           pass
         if abs(float(CS.out.steeringTorque)) > thr:
