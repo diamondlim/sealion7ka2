@@ -57,6 +57,15 @@ MAX_UPLOAD_SIZES = {
   "qlog": 25*1e6,  # can't be too restrictive here since we use qlogs to find
                    # bugs, including ones that can cause massive log sizes
   "qcam": 5*1e6,
+  "qlog.zst": 25*1e6,
+  "qcamera.ts": 5*1e6,
+  # Hermes: camera video is 99% of the cloud backlog and is not needed there.
+  # A 1-byte cap makes upload() take the too-large branch, which marks the file
+  # done without transferring it. On-demand full-segment uploads still pass
+  # UPLOAD_FULL_LOG_MAX_SIZE explicitly, so they are unaffected.
+  "fcamera.hevc": 1,
+  "dcamera.hevc": 1,
+  "ecamera.hevc": 1,
 }
 UPLOAD_QLOG_QCAM_MAX_SIZE = 100 * 1e6  # MB (default when max_size not passed)
 UPLOAD_FULL_LOG_MAX_SIZE = 300 * 1e6  # MB (on-demand full-segment uploads)

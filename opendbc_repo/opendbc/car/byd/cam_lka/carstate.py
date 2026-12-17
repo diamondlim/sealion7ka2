@@ -176,6 +176,7 @@ class CarState(CarStateBase):
 
     self.lss_state = cp_cam.vl["LKAS_HUD_ADAS"]["LSS_STATE"]
     self.lss_alert = cp_cam.vl["LKAS_HUD_ADAS"]["SETTINGS"]
+
     return ret
 
   @staticmethod

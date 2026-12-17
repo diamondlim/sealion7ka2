@@ -60,6 +60,27 @@ TUNING_PATH = os.environ.get("KA2_TUNING_PATH", "/data/hermes/tuning.json")
 CONTROLD = os.environ.get("KA2_CONTROLD", "/data/openpilot/selfdrive/controls/controlsd.py")
 MEDIA = "/data/media"
 SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
+
+OT_PATH = "/data/hermes/ot_settings.json"
+OT_PREFIXES = ("Elka",)
+
+def _ot_load():
+  try:
+    with open(OT_PATH) as fh:
+      return json.load(fh)
+  except Exception:
+    return {}
+
+def _ot_save(d):
+  try:
+    tmp = OT_PATH + ".tmp"
+    with open(tmp, "w") as fh:
+      json.dump(d, fh, indent=2, sort_keys=True)
+    os.replace(tmp, OT_PATH)
+  except Exception:
+    pass
+
+
 ADAPTER_PATH = "/org/bluez/hci0"
 TCP_HOST, TCP_PORT = "127.0.0.1", 9911      # loopback-only: a test path, not a second door
 POSE_HOT_S = 2.0                            # a pose older than this is reported as stale
@@ -359,6 +380,47 @@ def tuning_rows():
 #       ro = the box owns it. Values are read from the param files themselves, never invented, and
 #       `default` is only used when the file does not exist (params_keys.h's own default).
 KEYS = [
+  {"k": "ElkaMode", "type": "pick", "mode": "live", "sec": "sw", "default": "alert",
+   "opts": ["alert", "assist"],
+   "title": "ELKA mode", "desc": "alert = nudge when you drift. assist = hold the lane centre continuously while openpilot is off."},
+  {"k": "ElkaGain", "type": "num", "mode": "live", "sec": "sw", "default": "10",
+   "min": 2, "max": 30, "step": 1,
+   "title": "ELKA assist strength", "desc": "Degrees of steer per full half-lane of offset. Higher = stronger centring."},
+  {"k": "ElkaMaxAngle", "type": "num", "mode": "live", "sec": "sw", "default": "6",
+   "min": 1, "max": 10, "step": 0.5,
+   "title": "ELKA assist max angle (deg)", "desc": "Hard cap on how far it will steer."},
+  # --- ELKA (lane-departure assist while openpilot is idle) -------------------------------
+  {"k": "ElkaEnabled", "type": "bool", "mode": "live", "sec": "sw", "default": "1",
+   "title": "ELKA assist", "desc": "Steer back toward the lane centre when you drift toward a line "
+           "while bukapilot is not steering. Off switch for everything below."},
+  {"k": "ElkaAngleDeg", "type": "num", "mode": "live", "sec": "sw", "default": "2.0",
+   "min": 0.0, "max": 10.0, "step": 0.5,
+   "title": "ELKA strength (deg)", "desc": "How far it turns the wheel. 2 is a firm nudge, 5 is a real grab."},
+  {"k": "ElkaMinSpeedKmh", "type": "num", "mode": "live", "sec": "sw", "default": "40",
+   "min": 20, "max": 120, "step": 5,
+   "title": "ELKA min speed (km/h)", "desc": "Below this it stays out of the way."},
+  {"k": "ElkaDepartFraction", "type": "num", "mode": "live", "sec": "sw", "default": "0.25",
+   "min": 0.05, "max": 0.95, "step": 0.05,
+   "title": "ELKA trigger distance", "desc": "Fraction of the half-lane you may wander before it acts. "
+           "Lower = earlier and more often."},
+  {"k": "ElkaLookaheadM", "type": "num", "mode": "live", "sec": "sw", "default": "10",
+   "min": 5, "max": 40, "step": 1,
+   "title": "ELKA look-ahead (m)", "desc": "Where the lane is measured. Further ahead reacts sooner."},
+  {"k": "ElkaCooldownS", "type": "num", "mode": "live", "sec": "sw", "default": "0",
+   "min": 0, "max": 30, "step": 1,
+   "title": "ELKA pause (s)", "desc": "0 holds continuously; above 0 gives pulses with a gap between them."},
+  {"k": "ElkaDurationS", "type": "num", "mode": "live", "sec": "sw", "default": "2",
+   "min": 0.5, "max": 10, "step": 0.5,
+   "title": "ELKA pulse length (s)", "desc": "Only used when the pause above is more than 0."},
+  {"k": "ElkaMaxRunS", "type": "num", "mode": "live", "sec": "sw", "default": "60",
+   "min": 5, "max": 300, "step": 5,
+   "title": "ELKA max hold (s)", "desc": "Longest single intervention before it must let go."},
+  {"k": "ElkaReleaseNm", "type": "num", "mode": "live", "sec": "sw", "default": "12",
+   "min": 2, "max": 40, "step": 1,
+   "title": "ELKA release torque (Nm)", "desc": "Your own steering torque above this wins - it lets go at once."},
+  {"k": "ElkaSign", "type": "pick", "mode": "live", "sec": "sw", "default": "-1",
+   "opts": ["1", "-1"],
+   "title": "ELKA direction", "desc": "Flip to the other value if it ever pulls toward the line instead of away."},
   # --- the vendor app's eight software settings, mirrored -------------------------------
   {"k": "OpenpilotEnabledToggle", "type": "bool", "mode": "live", "sec": "sw",
    "title": "Enable bukapilot", "default": "1",
@@ -477,6 +539,9 @@ def log(msg):
 
 
 def read_key(key):
+  if key.startswith(OT_PREFIXES):
+    v = _ot_load().get(key)
+    return None if v is None else str(v)
   try:
     with open(os.path.join(PARAMS, key)) as fh:
       return fh.read().strip()
@@ -641,6 +706,11 @@ def mode_of(entry):
 
 def write_param(key, text):
   try:
+    if key.startswith(OT_PREFIXES):
+      d = _ot_load()
+      d[key] = text
+      _ot_save(d)
+      return True
     with open(os.path.join(PARAMS, key), "w") as fh:
       fh.write(text)
     return True
@@ -757,8 +827,10 @@ def write_key(key, raw):
     if entry.get("src") == "json":
       write_tuning_value(key, float(value))
     else:
-      with open(os.path.join(PARAMS, key), "w") as fh:
-        fh.write(value)
+      # route through write_param so ELKA/lateral keys land in their own store
+      if not write_param(key, value):
+        return "ERR write-failed"
+
   except Exception as exc:
     return "ERR write-failed %s" % exc
   # Read it back: on this box a write that lands is not proof the setting held (a daemon may
@@ -1046,7 +1118,7 @@ def handle(line):
   cmd = parts[0].upper()
   if cmd == "HELP":
     return ["OK commands: INFO | SCHEMA | LIST | GET <Key> | SET <Key> <value> | ACT <NAME> | "
-            "POSE 0|1 | WIFI STATUS|LIST|CONNECT|FORGET | HOTSPOT ON|OFF|STATUS | "
+            "POSE 0|1 | WIFI STATUS|LIST|CONNECT|FORGET | HOTSPOT ON|OFF|STATUS | PD ON|OFF|STATUS | "
             "UPLINK SIM|WIFI|STATUS | "
             "VER <client> | HELP"]
   if cmd == "WIFI":
@@ -1065,6 +1137,25 @@ def handle(line):
   if cmd == "HOTSPOT":
     sub = parts[1].upper() if len(parts) > 1 else "STATUS"
     return _hotspot_reply(sub, None, _ip_of)
+  if cmd == "PD":
+    sub = parts[1].upper() if len(parts) > 1 else "STATUS"
+    path = os.path.join(PARAMS, "DisablePowerDown")
+    if sub == "STATUS":
+      try:
+        val = open(path).read().strip()
+      except Exception:
+        val = ""
+      return ["OK PD %s" % ("ON" if val == "1" else "OFF")]
+    if sub == "ON":
+      write_param("DisablePowerDown", "1")
+      return ["OK PD ON"]
+    if sub == "OFF":
+      try:
+        os.unlink(path)
+      except Exception:
+        pass
+      return ["OK PD OFF"]
+    return ["ERR PD ON|OFF|STATUS"]
   if cmd == "UPLINK":
     # Like WIFI: the payload is the rest of the line, unsplit, so a password may contain spaces.
     pieces = line.split(None, 2)
