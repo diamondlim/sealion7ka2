@@ -16,7 +16,7 @@ set -uo pipefail
 HERMES=${HERMES_HOME:-$HOME/.hermes}
 KM=$HERMES/keys/ka2_ed25519
 REPO=diamondlim/sealion7ka2
-BRANCH=longitudinal_off
+BRANCH=stock-lka-idle
 STATE=$HERMES/repos/ka2_sync_state              # last-synced copy of each file, so "nothing changed" is cheap
 TMP=$HERMES/cache/scratch/ka2_sync              # where the box's current versions land
 LOG=$HERMES/logs/ka2_sync.log
