@@ -143,6 +143,13 @@ class CarController(CarControllerBase):
       self.prev_press = CS.lkas_rdy_btn
       self.prev_res_press = CS.res_btn
 
+      # Sealion 7: every ACC (re)engagement arms the LKA latch, so lateral comes back
+      # without a LKAS button press after a brake (no toggle-parity desync).
+      acc_enabled = CS.out.cruiseState.enabled
+      if acc_enabled and not getattr(self, "prev_acc_enabled", False) and self.CP.carFingerprint == CAR.BYD_SEALION7:
+        self.lka_latched = True
+      self.prev_acc_enabled = acc_enabled
+
       if CS.out.brakePressed:
         self.lka_latched = False
         self.lka_cooldown = 0
@@ -150,6 +157,17 @@ class CarController(CarControllerBase):
       elif self.lka_latched:
         self.lka_active = True
         self.lka_cooldown += 1
+
+      # diagnostic: record latch transitions (see /data/hermes/lka_latch.log)
+      dbg = (self.lka_latched, self.lka_active, CS.out.cruiseState.enabled, bool(CS.lkas_rdy_btn), bool(CS.res_btn), bool(CS.out.brakePressed))
+      if dbg != getattr(self, "_lka_dbg", None):
+        self._lka_dbg = dbg
+        try:
+          import time as _time
+          with open("/data/hermes/lka_latch.log", "a") as _f:
+            _f.write("%.1f %s latched=%d active=%d cruise=%d lkasbtn=%d res=%d brake=%d\n" % ((_time.time(), CS.out.vEgo) + tuple(int(x) for x in dbg)))
+        except Exception:
+          pass
     else:
       # Atto 3: STEER_ACTIVE arms lateral; LKAS button disarms when HUD LKA is off.
       if CS.lka_on:
